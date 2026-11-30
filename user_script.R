@@ -1,0 +1,49 @@
+## CPS Contextual Data Linking Project
+## User Script
+library(ipumsr)
+library(dplyr)
+library(readr)
+
+# ==============================================================================
+# USER INPUT CONFIGURATION
+# ==============================================================================
+
+# 1. Path to your IPUMS CPS .xml and .dat files
+CPS_DATA_PATH <- "input/CPS/cps_00152.xml"
+
+# 2. Dataset to link: Choose from "SPPD", "NDCP", "NHGIS", "SDOH_CLH", "CAFE_TEMP", "CDC_WONDER", "SMART"
+DATASET_NAME    <- "[NAME]"
+
+# 3. Folder containing your downloaded raw files
+RAW_DATA_DIR    <- "[FILEPATH]"
+
+# 4. Exact file name(s) inside RAW_DATA_DIR
+RAW_FILE_NAMES  <- c("[FILENAME]")
+
+# 5. Year(s) corresponding to RAW_FILE_NAMES (Required ONLY for "CDC_WONDER"; leave NULL for other datasets)
+DATA_YEARS      <- NULL
+
+# 6. File format of the contextual dataset: Choose from "xlsx", "csv", "dta", "rds", "xls", "xpt"
+RAW_FILE_FORMAT <- "[FORMAT]"
+
+# 7. Output format for the linked dataset: Choose from "csv", "xlsx", "dat", "dta"
+OUTPUT_FORMAT   <- "[FORMAT]"
+
+# 8. Where to save the linked output file (folder path)
+OUTPUT_PATH     <- "[FILEPATH]"
+
+# ==============================================================================
+# RUN LINKAGE (Do not edit below this line)
+# ==============================================================================
+source("core_engine.R")
+
+linked_cps <- execute_cps_linkage(
+  cps_path        = CPS_DATA_PATH,
+  dataset_name    = DATASET_NAME,
+  raw_data_dir    = RAW_DATA_DIR,
+  raw_file_names  = RAW_FILE_NAMES,
+  data_years      = DATA_YEARS,
+  raw_file_format = RAW_FILE_FORMAT,
+  output_format   = OUTPUT_FORMAT,
+  output_path     = OUTPUT_PATH
+)
