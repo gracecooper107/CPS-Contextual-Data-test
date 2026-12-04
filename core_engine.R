@@ -17,7 +17,11 @@ validate_user_inputs <- function(cps_path, dataset_name, raw_data_dir, raw_file_
                                  raw_file_format, output_format, output_path, data_years = NULL) {
   
   # 1. Enforce exact allowed values (case-sensitive, no leading dots)
-  allowed_datasets <- c("SPPD", "NDCP", "NHGIS", "SDOH_CLH", "CAFE_TEMP", "CDC_WONDER")
+  allowed_datasets <- c(
+    "SPPD", "NDCP", "NHGIS", "SDOH_CLH", "CAFE_TEMP", "CDC_WONDER", "HUD_FMR",
+    "CACES_LUR", "VERA_INCAR", "HRSA_AHRF", "CDOH_RSCI", "CDOH_EDUC",
+    "CDOH_EMPL", "CDOH_HOME", "CDOH_INC", "CDOH_SEGR"
+  )
   if (!is.character(dataset_name) || length(dataset_name) != 1 || !(dataset_name %in% allowed_datasets)) {
     stop(
       "Invalid DATASET_NAME: '", dataset_name, "'.\n",
@@ -25,7 +29,7 @@ validate_user_inputs <- function(cps_path, dataset_name, raw_data_dir, raw_file_
     )
   }
   
-  allowed_formats <- c("xlsx", "csv", "dta", "rds", "xls")
+  allowed_formats <- c("xlsx", "csv", "dta", "rds", "xls", "sas7bdat")
   if (!is.character(raw_file_format) || length(raw_file_format) != 1 || !(raw_file_format %in% allowed_formats)) {
     stop(
       "Invalid RAW_FILE_FORMAT: '", raw_file_format, "'.\n",
@@ -38,11 +42,11 @@ validate_user_inputs <- function(cps_path, dataset_name, raw_data_dir, raw_file_
     stop("RAW_FILE_NAMES must be a non-empty character string or vector of file names.")
   }
   
-  # 2b. Validate DATA_YEARS when linking datasets without an internal year column (CDC_WONDER)
-  if (dataset_name == "CDC_WONDER") {
+  # 2b. Validate DATA_YEARS when linking datasets without an internal year column
+  if (dataset_name %in% c("CDC_WONDER", "HUD_FMR", "HRSA_AHRF")) {
     if (is.null(data_years) || !is.numeric(data_years) || any(is.na(data_years)) || length(data_years) != length(raw_file_names)) {
       stop(
-        "For 'CDC_WONDER', DATA_YEARS must be a numeric year (or vector of years) with the exact same length as RAW_FILE_NAMES (",
+        "For '", dataset_name, "', DATA_YEARS must be a numeric year (or vector of years) with the exact same length as RAW_FILE_NAMES (",
         length(raw_file_names), " file(s))."
       )
     }
@@ -108,7 +112,8 @@ read_contextual_files <- function(data_dir, file_names, file_format, sheet = NUL
       "csv"  = read.csv(f),
       "dta"  = haven::read_dta(f),
       "rds"  = readRDS(f),
-      "xls"  = data.table::fread(f, sep = "\t", fill = TRUE) %>%
+      "xls"  = data.table::fread(f, sep = "\t", fill = TRUE),
+      "sas7bdat" = haven::read_sas(f) %>%
         dplyr::as_tibble() %>%
         dplyr::filter(is.na(Notes) | Notes == "") %>%
         dplyr::select(-dplyr::any_of("Notes"))
@@ -194,7 +199,17 @@ execute_cps_linkage <- function(cps_path, dataset_name, raw_data_dir, raw_file_n
     "NHGIS"      = prepare_nhgis(raw_data_dir, raw_file_names, raw_file_format),
     "SDOH_CLH"   = prepare_sdoh_clh(raw_data_dir, raw_file_names, raw_file_format),
     "CAFE_TEMP"  = prepare_cafe_temp(raw_data_dir, raw_file_names, raw_file_format),
-    "CDC_WONDER" = prepare_cdc_wonder(raw_data_dir, raw_file_names, raw_file_format, data_years)
+    "CDC_WONDER" = prepare_cdc_wonder(raw_data_dir, raw_file_names, raw_file_format, data_years),
+    "HUD_FMR"    = prepare_hud_fmr(raw_data_dir, raw_file_names, raw_file_format, data_years),
+    "CACES_LUR"  = prepare_caces_lur(raw_data_dir, raw_file_names, raw_file_format),
+    "VERA_INCAR" = prepare_vera_incar(raw_data_dir, raw_file_names, raw_file_format),
+    "HRSA_AHRF"  = prepare_hrsa_ahrf(raw_data_dir, raw_file_names, raw_file_format, data_years),
+    "CDOH_RSCI"  = prepare_cdoh_rsci(raw_data_dir, raw_file_names, raw_file_format),
+    "CDOH_EDUC"  = prepare_cdoh_educ(raw_data_dir, raw_file_names, raw_file_format),
+    "CDOH_EMPL"  = prepare_cdoh_empl(raw_data_dir, raw_file_names, raw_file_format),
+    "CDOH_HOME"  = prepare_cdoh_home(raw_data_dir, raw_file_names, raw_file_format),
+    "CDOH_INC"   = prepare_cdoh_inc(raw_data_dir, raw_file_names, raw_file_format),
+    "CDOH_SEGR"  = prepare_cdoh_segr(raw_data_dir, raw_file_names, raw_file_format)
   )
   
   # 3. Identify merge keys and join

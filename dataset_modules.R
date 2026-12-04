@@ -78,6 +78,9 @@ prepare_ndcp <- function(data_dir, file_names, file_format) {
     file_names  = file_names,
     file_format = file_format
   ) %>%
+    # Standardize column names to lowercase to handle both the uppercase XLSX
+    # (NDCP homepage) and lowercase CSV (NDCP datasets page)
+    dplyr::rename_with(tolower) %>%
     dplyr::rename(
       COUNTY = county_fips_code,
       YEAR   = studyyear
@@ -155,65 +158,222 @@ prepare_cdc_wonder <- function(data_dir, file_names, file_format, data_years) {
   return(wonder)
 }
 
+
 # ------------------------------------------------------------------------------
-# 7. CDC BRFSS SMART Metro-Level Survey Data (SMART)
+# 7. HUD Fair Market Rents (HUD_FMR)
 # ------------------------------------------------------------------------------
-prepare_smart <- function(data_dir, file_names, file_format) {
-  # Helper for MMSA-weighted prevalence (returns NA_real_ if all weights/values missing)
-  wtd_prev <- function(x, w) {
-    valid <- !is.na(x) & !is.na(w) & w > 0
-    if (!any(valid)) return(NA_real_)
-    stats::weighted.mean(x[valid], w[valid])
-  }
+prepare_hud_fmr <- function(data_dir, file_names, file_format, data_years) {
+  fmr <- read_contextual_files(
+    data_dir    = data_dir,
+    file_names  = file_names,
+    file_format = file_format,
+    file_years  = data_years
+  ) %>%
+    dplyr::rename_with(tolower) %>%
+    dplyr::mutate(
+      # Construct standard 5-digit county FIPS (STATE + COUNTY)
+      COUNTY = as.numeric(paste0(sprintf("%02d", as.numeric(state)), sprintf("%03d", as.numeric(county)))),
+      YEAR   = as.numeric(year)
+    ) %>%
+    # Collapse New England town-level (cousub) rows to 1 row per county-year
+    # so merging onto CPS COUNTY does not create duplicate person rows
+    dplyr::group_by(YEAR, COUNTY) %>%
+    dplyr::summarise(
+      fmr_state_alpha = dplyr::first(state_alpha),
+      fmr_countyname  = dplyr::first(countyname),
+      fmr_areaname    = dplyr::first(areaname),
+      fmr_metro       = dplyr::first(metro),
+      fmr_0           = mean(fmr_0, na.rm = TRUE),
+      fmr_1           = mean(fmr_1, na.rm = TRUE),
+      fmr_2           = mean(fmr_2, na.rm = TRUE),
+      fmr_3           = mean(fmr_3, na.rm = TRUE),
+      fmr_4           = mean(fmr_4, na.rm = TRUE),
+      .groups = "drop"
+    )
   
-  smart <- read_contextual_files(
+  return(fmr)
+}
+
+
+# ------------------------------------------------------------------------------
+# 8. CACES Land Use Regression Air Pollution Data (CACES_LUR)
+# ------------------------------------------------------------------------------
+prepare_caces_lur <- function(data_dir, file_names, file_format) {
+  caces <- read_contextual_files(
     data_dir    = data_dir,
     file_names  = file_names,
     file_format = file_format
   ) %>%
+    dplyr::rename_with(tolower) %>%
     dplyr::mutate(
-      YEAR     = as.numeric(floor(SEQNO / 1e6)),
-      METFIPS  = as.numeric(`_MMSA`),
-      mmsa_wt  = as.numeric(`_MMSAWT`),
-      
-      # Recode BRFSS calculated indicators to clean 0/1 flags (9 / 77 / 99 -> NA)
-      fair_poor_hlth = dplyr::case_when(`_RFHLTH` == 2 ~ 1, `_RFHLTH` == 1 ~ 0, TRUE ~ NA_real_),
-      phys_hlth_14d  = dplyr::case_when(`_PHYS14D` == 3 ~ 1, `_PHYS14D` %in% c(1, 2) ~ 0, TRUE ~ NA_real_),
-      ment_hlth_14d  = dplyr::case_when(`_MENT14D` == 3 ~ 1, `_MENT14D` %in% c(1, 2) ~ 0, TRUE ~ NA_real_),
-      uninsured_u65  = dplyr::case_when(`_HCVU651` == 2 ~ 1, `_HCVU651` == 1 ~ 0, TRUE ~ NA_real_),
-      high_bp        = dplyr::case_when(`_RFHYPE5` == 2 ~ 1, `_RFHYPE5` == 1 ~ 0, TRUE ~ NA_real_),
-      high_chol      = dplyr::case_when(`_RFCHOL2` == 2 ~ 1, `_RFCHOL2` == 1 ~ 0, TRUE ~ NA_real_),
-      chd_or_mi      = dplyr::case_when(`_MICHD` == 1 ~ 1, `_MICHD` == 2 ~ 0, TRUE ~ NA_real_),
-      curr_asthma    = dplyr::case_when(`_CASTHM1` == 2 ~ 1, `_CASTHM1` == 1 ~ 0, TRUE ~ NA_real_),
-      arthritis      = dplyr::case_when(`_DRDXAR2` == 1 ~ 1, `_DRDXAR2` == 2 ~ 0, TRUE ~ NA_real_),
-      diabetes       = dplyr::case_when(DIABETE4 == 1 ~ 1, DIABETE4 %in% c(2, 3, 4) ~ 0, TRUE ~ NA_real_),
-      depression     = dplyr::case_when(ADDEPEV3 == 1 ~ 1, ADDEPEV3 == 2 ~ 0, TRUE ~ NA_real_),
-      obese_bmi30    = dplyr::case_when(`_BMI5CAT` == 4 ~ 1, `_BMI5CAT` %in% c(1, 2, 3) ~ 0, TRUE ~ NA_real_),
-      curr_smoker    = dplyr::case_when(`_RFSMOK3` == 2 ~ 1, `_RFSMOK3` == 1 ~ 0, TRUE ~ NA_real_),
-      binge_drinker  = dplyr::case_when(`_RFBING5` == 2 ~ 1, `_RFBING5` == 1 ~ 0, TRUE ~ NA_real_),
-      phys_inactive  = dplyr::case_when(`_TOTINDA` == 2 ~ 1, `_TOTINDA` == 1 ~ 0, TRUE ~ NA_real_)
+      COUNTY    = as.numeric(fips),
+      YEAR      = as.numeric(year),
+      pollutant = tolower(trimws(pollutant))
     ) %>%
-    dplyr::group_by(YEAR, METFIPS) %>%
-    dplyr::summarise(
-      smart_mmsa_name     = dplyr::first(MMSANAME),
-      smart_sample_n      = dplyr::n(),
-      smart_fair_poor_hlth = wtd_prev(fair_poor_hlth, mmsa_wt),
-      smart_phys_hlth_14d  = wtd_prev(phys_hlth_14d, mmsa_wt),
-      smart_ment_hlth_14d  = wtd_prev(ment_hlth_14d, mmsa_wt),
-      smart_uninsured_u65  = wtd_prev(uninsured_u65, mmsa_wt),
-      smart_high_bp        = wtd_prev(high_bp, mmsa_wt),
-      smart_high_chol      = wtd_prev(high_chol, mmsa_wt),
-      smart_chd_or_mi      = wtd_prev(chd_or_mi, mmsa_wt),
-      smart_curr_asthma    = wtd_prev(curr_asthma, mmsa_wt),
-      smart_arthritis      = wtd_prev(arthritis, mmsa_wt),
-      smart_diabetes       = wtd_prev(diabetes, mmsa_wt),
-      smart_depression     = wtd_prev(depression, mmsa_wt),
-      smart_obese_bmi30    = wtd_prev(obese_bmi30, mmsa_wt),
-      smart_curr_smoker    = wtd_prev(curr_smoker, mmsa_wt),
-      smart_binge_drinker  = wtd_prev(binge_drinker, mmsa_wt),
-      smart_phys_inactive  = wtd_prev(phys_inactive, mmsa_wt),
-      .groups = "drop"
+    dplyr::select(YEAR, COUNTY, state_abbr, lat, lon, pollutant, pred_wght) %>%
+    # Pivot wide so multiple pollutants per county-year become separate columns
+    # (e.g., caces_o3, caces_pm25) and each (YEAR, COUNTY) row remains unique
+    tidyr::pivot_wider(
+      id_cols     = c(YEAR, COUNTY, state_abbr, lat, lon),
+      names_from  = pollutant,
+      values_from = pred_wght,
+      names_prefix = "caces_"
+    ) %>%
+    dplyr::rename(
+      caces_state_abbr = state_abbr,
+      caces_lat        = lat,
+      caces_lon        = lon
     )
   
-  return(smart)
+  return(caces)
+}
+
+# ------------------------------------------------------------------------------
+# 9. Vera Institute Incarceration Trends Dataset (VERA_INCAR)
+# ------------------------------------------------------------------------------
+prepare_vera_incar <- function(data_dir, file_names, file_format) {
+  vera <- read_contextual_files(
+    data_dir    = data_dir,
+    file_names  = file_names,
+    file_format = file_format
+  ) %>%
+    dplyr::rename_with(tolower) %>%
+    dplyr::mutate(
+      COUNTY = as.numeric(county_fips),
+      YEAR   = as.numeric(year)
+    ) %>%
+    dplyr::rename(
+      vera_county_name = county_name,
+      vera_state_fips  = state_fips
+    ) %>%
+    dplyr::select(-county_fips, -year) %>%
+    dplyr::distinct(YEAR, COUNTY, .keep_all = TRUE)
+  
+  return(vera)
+}
+
+# ------------------------------------------------------------------------------
+# 10. HRSA Area Health Resources Files (HRSA_AHRF)
+# ------------------------------------------------------------------------------
+prepare_hrsa_ahrf <- function(data_dir, file_names, file_format, data_years) {
+  ahrf <- read_contextual_files(
+    data_dir    = data_dir,
+    file_names  = file_names,
+    file_format = file_format,
+    file_years  = data_years
+  ) %>%
+    dplyr::rename_with(tolower) %>%
+    dplyr::mutate(
+      COUNTY = as.numeric(f00002),
+      YEAR   = as.numeric(year)
+    ) %>%
+    dplyr::filter(!is.na(COUNTY)) %>%
+    dplyr::rename(
+      ahrf_release_year  = f00005,
+      ahrf_state_name    = f00008,
+      ahrf_state_abbr    = f12424,
+      ahrf_county_name   = f00010,
+      ahrf_county_st     = f04437
+    ) %>%
+    dplyr::select(-f00002, -year) %>%
+    dplyr::distinct(YEAR, COUNTY, .keep_all = TRUE)
+  
+  return(ahrf)
+}
+
+# ------------------------------------------------------------------------------
+# 11. IPUMS CDOH Racial Spatial Context Indicator (CDOH_RSCI)
+# ------------------------------------------------------------------------------
+prepare_cdoh_rsci <- function(data_dir, file_names, file_format) {
+  cdoh <- read_contextual_files(
+    data_dir    = data_dir,
+    file_names  = file_names,
+    file_format = file_format
+  ) %>%
+    dplyr::rename_with(tolower) %>%
+    dplyr::mutate(
+      COUNTY = as.numeric(fips),
+      YEAR   = as.numeric(year)
+    ) %>%
+    dplyr::filter(!is.na(COUNTY), !is.na(YEAR)) %>%
+    dplyr::rename(
+      cdoh_state_name  = state,
+      cdoh_statefips   = statefips,
+      cdoh_county_name = county,
+      cdoh_countyfips  = countyfips
+    ) %>%
+    dplyr::select(-fips, -year) %>%
+    dplyr::distinct(YEAR, COUNTY, .keep_all = TRUE)
+  
+  return(cdoh)
+}
+
+
+# ------------------------------------------------------------------------------
+# Internal helper for 5-year pooled IPUMS CDOH county structural racism datasets
+# ------------------------------------------------------------------------------
+prepare_cdoh_5yr_base <- function(data_dir, file_names, file_format, prefix) {
+  df <- read_contextual_files(
+    data_dir    = data_dir,
+    file_names  = file_names,
+    file_format = file_format
+  ) %>%
+    dplyr::rename_with(tolower) %>%
+    dplyr::mutate(
+      COUNTY = as.numeric(paste0(sprintf("%02d", as.numeric(statefips)), sprintf("%03d", as.numeric(countyfips)))),
+      period = as.character(year),
+      # Extract end year from 5-year ACS window (e.g., "2005-2009" -> 2009)
+      YEAR   = as.numeric(sub(".*-", "", trimws(period)))
+    ) %>%
+    dplyr::filter(!is.na(COUNTY), !is.na(YEAR)) %>%
+    dplyr::select(-year) %>%
+    dplyr::distinct(YEAR, COUNTY, .keep_all = TRUE)
+  
+  names(df)[names(df) %in% c("period", "state", "statefips", "county", "countyfips")] <- paste0(
+    prefix, "_",
+    c(
+      period     = "period",
+      state      = "state_name",
+      statefips  = "statefips",
+      county     = "county_name",
+      countyfips = "countyfips"
+    )[names(df)[names(df) %in% c("period", "state", "statefips", "county", "countyfips")]]
+  )
+  
+  return(df)
+}
+
+# ------------------------------------------------------------------------------
+# 12. IPUMS CDOH County Educational Inequity (CDOH_EDUC)
+# ------------------------------------------------------------------------------
+prepare_cdoh_educ <- function(data_dir, file_names, file_format) {
+  prepare_cdoh_5yr_base(data_dir, file_names, file_format, prefix = "cdoh_educ")
+}
+
+# ------------------------------------------------------------------------------
+# 13. IPUMS CDOH County Employment Inequity (CDOH_EMPL)
+# ------------------------------------------------------------------------------
+prepare_cdoh_empl <- function(data_dir, file_names, file_format) {
+  prepare_cdoh_5yr_base(data_dir, file_names, file_format, prefix = "cdoh_empl")
+}
+
+# ------------------------------------------------------------------------------
+# 14. IPUMS CDOH County Homeownership Inequity (CDOH_HOME)
+# ------------------------------------------------------------------------------
+prepare_cdoh_home <- function(data_dir, file_names, file_format) {
+  prepare_cdoh_5yr_base(data_dir, file_names, file_format, prefix = "cdoh_home")
+}
+
+# ------------------------------------------------------------------------------
+# 15. IPUMS CDOH County Income Inequity / ICE (CDOH_INC)
+# ------------------------------------------------------------------------------
+prepare_cdoh_inc <- function(data_dir, file_names, file_format) {
+  prepare_cdoh_5yr_base(data_dir, file_names, file_format, prefix = "cdoh_inc")
+}
+
+# ------------------------------------------------------------------------------
+# 16. IPUMS CDOH County Residential Segregation (CDOH_SEGR)
+# ------------------------------------------------------------------------------
+prepare_cdoh_segr <- function(data_dir, file_names, file_format) {
+  prepare_cdoh_5yr_base(data_dir, file_names, file_format, prefix = "cdoh_segr")
 }

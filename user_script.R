@@ -8,10 +8,12 @@ library(readr)
 # USER INPUT CONFIGURATION
 # ==============================================================================
 
-# 1. Path to your IPUMS CPS .xml and .dat files
-CPS_DATA_PATH <- "input/CPS/cps_00152.xml"
+# 1. Path to your IPUMS CPS .xml or .rds file
+CPS_DATA_PATH   <- "input/CPS/cps_00152.xml"
 
-# 2. Dataset to link: Choose from "SPPD", "NDCP", "NHGIS", "SDOH_CLH", "CAFE_TEMP", "CDC_WONDER", "SMART"
+# 2. Dataset to link: Choose from "SPPD", "NDCP", "NHGIS", "SDOH_CLH", "CAFE_TEMP", 
+#   "CDC_WONDER", "HUD_FMR", "CACES_LUR", "VERA_INCAR", "HRSA_AHRF", "CDOH_RSCI", 
+#   "CDOH_EDUC", "CDOH_EMPL", "CDOH_HOME", "CDOH_INC", "CDOH_SEGR"
 DATASET_NAME    <- "[NAME]"
 
 # 3. Folder containing your downloaded raw files
@@ -20,10 +22,10 @@ RAW_DATA_DIR    <- "[FILEPATH]"
 # 4. Exact file name(s) inside RAW_DATA_DIR
 RAW_FILE_NAMES  <- c("[FILENAME]")
 
-# 5. Year(s) corresponding to RAW_FILE_NAMES (Required ONLY for "CDC_WONDER"; leave NULL for other datasets)
+# 5. Year(s) corresponding to RAW_FILE_NAMES (Required ONLY for "CDC_WONDER", "HUD_FMR", and "HRSA_AHRF"; leave NULL for other datasets)
 DATA_YEARS      <- NULL
 
-# 6. File format of the contextual dataset: Choose from "xlsx", "csv", "dta", "rds", "xls", "xpt"
+# 6. File format of the contextual dataset: Choose from "xlsx", "csv", "dta", "rds", "xls", "sas7bdat"
 RAW_FILE_FORMAT <- "[FORMAT]"
 
 # 7. Output format for the linked dataset: Choose from "csv", "xlsx", "dat", "dta"
