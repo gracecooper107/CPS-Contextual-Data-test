@@ -20,7 +20,7 @@ validate_user_inputs <- function(cps_path, dataset_name, raw_data_dir, raw_file_
   allowed_datasets <- c(
     "SPPD", "NDCP", "NHGIS", "SDOH_CLH", "CAFE_TEMP", "CDC_WONDER", "HUD_FMR",
     "CACES_LUR", "VERA_INCAR", "HRSA_AHRF", "CDOH_RSCI", "CDOH_EDUC",
-    "CDOH_EMPL", "CDOH_HOME", "CDOH_INC", "CDOH_SEGR"
+    "CDOH_EMPL", "CDOH_HOME", "CDOH_INC", "CDOH_SEGR", "EVICTION_LAB"
   )
   if (!is.character(dataset_name) || length(dataset_name) != 1 || !(dataset_name %in% allowed_datasets)) {
     stop(
@@ -129,6 +129,38 @@ read_contextual_files <- function(data_dir, file_names, file_format, sheet = NUL
   dplyr::bind_rows(data_list)
 }
 
+# ------------------------------------------------------------------------------
+# Helper: Validate Expected Provider Linking Columns & Report Last-Tested Date
+# ------------------------------------------------------------------------------
+assert_required_cols <- function(df, required_cols, dataset_name, last_tested) {
+  message(sprintf("[%s] Validating schema (module last tested: %s)...", dataset_name, last_tested))
+  
+  missing_cols <- setdiff(required_cols, names(df))
+  
+  if (length(missing_cols) > 0) {
+    found_preview <- paste(utils::head(names(df), 20), collapse = ", ")
+    if (ncol(df) > 20) {
+      found_preview <- paste0(found_preview, ", ... (", ncol(df), " total columns)")
+    }
+    
+    stop(
+      sprintf(
+        paste0(
+          "\nSchema mismatch in '%s': expected linking variable(s) [%s] were not found.\n",
+          "Note: This module was last tested on %s. The data provider may have renamed ",
+          "its geographic or temporal variables in a newer release, or the wrong file/sheet was selected.\n",
+          "Columns found in your file: %s"
+        ),
+        dataset_name,
+        paste(missing_cols, collapse = ", "),
+        last_tested,
+        found_preview
+      ),
+      call. = FALSE
+    )
+  }
+}
+
 # ==============================================================================
 # Helper function to write the linked dataset in the chosen format
 # ==============================================================================
@@ -164,72 +196,140 @@ write_linked_output <- function(linked_data, output_format, output_path) {
 }
 
 # ==============================================================================
-# Main execution function
+# Execute Linkage & Save Output
 # ==============================================================================
-execute_cps_linkage <- function(cps_path, dataset_name, raw_data_dir, raw_file_names, 
-                                raw_file_format, output_format, output_path, data_years = NULL) {
-  
-  # 0. Validate all user inputs before doing any heavy lifting
+execute_cps_linkage <- function(cps_path, dataset_name, raw_data_dir, raw_file_names,
+                                data_years = NULL, raw_file_format, output_format, output_path) {
+  # 1. Validate user paths, dataset name, file existence, and DATA_YEARS rules
   validate_user_inputs(
-    cps_path        = cps_path,
-    dataset_name    = dataset_name,
-    raw_data_dir    = raw_data_dir,
-    raw_file_names  = raw_file_names,
-    raw_file_format = raw_file_format,
-    output_format   = output_format,
-    output_path     = output_path,
-    data_years      = data_years
+    cps_path, dataset_name, raw_data_dir, raw_file_names,
+    data_years, raw_file_format, output_format, output_path
   )
   
-  # 1. Load user's CPS data
-  message("Loading CPS microdata...")
-  if (grepl("\\.xml$", cps_path)) {
-    ddi <- read_ipums_ddi(cps_path)
-    cps_data <- read_ipums_micro(ddi)
-  } else {
-    cps_data <- readRDS(cps_path)
-  }
+  # 2. Load IPUMS CPS microdata
+  message("Reading IPUMS CPS microdata...")
+  cps <- read_cps_microdata(cps_path)
   
-  # 2. Prepare contextual dataset via module
-  message("Preparing ", dataset_name, " contextual data...")
+  # 3. Dispatch to dataset module (each module calls assert_required_cols()
+  #    internally and logs its `last_tested` date before transforming)
+  message("Preparing contextual dataset: ", dataset_name, "...")
   context_data <- switch(
     dataset_name,
-    "SPPD"       = prepare_sppd(raw_data_dir, raw_file_names, raw_file_format),
-    "NDCP"       = prepare_ndcp(raw_data_dir, raw_file_names, raw_file_format),
-    "NHGIS"      = prepare_nhgis(raw_data_dir, raw_file_names, raw_file_format),
-    "SDOH_CLH"   = prepare_sdoh_clh(raw_data_dir, raw_file_names, raw_file_format),
-    "CAFE_TEMP"  = prepare_cafe_temp(raw_data_dir, raw_file_names, raw_file_format),
-    "CDC_WONDER" = prepare_cdc_wonder(raw_data_dir, raw_file_names, raw_file_format, data_years),
-    "HUD_FMR"    = prepare_hud_fmr(raw_data_dir, raw_file_names, raw_file_format, data_years),
-    "CACES_LUR"  = prepare_caces_lur(raw_data_dir, raw_file_names, raw_file_format),
-    "VERA_INCAR" = prepare_vera_incar(raw_data_dir, raw_file_names, raw_file_format),
-    "HRSA_AHRF"  = prepare_hrsa_ahrf(raw_data_dir, raw_file_names, raw_file_format, data_years),
-    "CDOH_RSCI"  = prepare_cdoh_rsci(raw_data_dir, raw_file_names, raw_file_format),
-    "CDOH_EDUC"  = prepare_cdoh_educ(raw_data_dir, raw_file_names, raw_file_format),
-    "CDOH_EMPL"  = prepare_cdoh_empl(raw_data_dir, raw_file_names, raw_file_format),
-    "CDOH_HOME"  = prepare_cdoh_home(raw_data_dir, raw_file_names, raw_file_format),
-    "CDOH_INC"   = prepare_cdoh_inc(raw_data_dir, raw_file_names, raw_file_format),
-    "CDOH_SEGR"  = prepare_cdoh_segr(raw_data_dir, raw_file_names, raw_file_format)
+    "SPPD"         = prepare_sppd(raw_data_dir, raw_file_names, raw_file_format),
+    "NDCP"         = prepare_ndcp(raw_data_dir, raw_file_names, raw_file_format),
+    "NHGIS"        = prepare_nhgis(raw_data_dir, raw_file_names, raw_file_format),
+    "SDOH_CLH"     = prepare_sdoh_clh(raw_data_dir, raw_file_names, raw_file_format),
+    "CAFE_TEMP"    = prepare_cafe_temp(raw_data_dir, raw_file_names, raw_file_format),
+    "CDC_WONDER"   = prepare_cdc_wonder(raw_data_dir, raw_file_names, raw_file_format, data_years),
+    "HUD_FMR"      = prepare_hud_fmr(raw_data_dir, raw_file_names, raw_file_format, data_years),
+    "CACES_LUR"    = prepare_caces_lur(raw_data_dir, raw_file_names, raw_file_format),
+    "VERA_INCAR"   = prepare_vera_incar(raw_data_dir, raw_file_names, raw_file_format),
+    "HRSA_AHRF"    = prepare_hrsa_ahrf(raw_data_dir, raw_file_names, raw_file_format, data_years),
+    "CDOH_RSCI"    = prepare_cdoh_rsci(raw_data_dir, raw_file_names, raw_file_format),
+    "CDOH_EDUC"    = prepare_cdoh_educ(raw_data_dir, raw_file_names, raw_file_format),
+    "CDOH_EMPL"    = prepare_cdoh_empl(raw_data_dir, raw_file_names, raw_file_format),
+    "CDOH_HOME"    = prepare_cdoh_home(raw_data_dir, raw_file_names, raw_file_format),
+    "CDOH_INC"     = prepare_cdoh_inc(raw_data_dir, raw_file_names, raw_file_format),
+    "CDOH_SEGR"    = prepare_cdoh_segr(raw_data_dir, raw_file_names, raw_file_format),
+    "EVICTION_LAB" = prepare_eviction_lab(raw_data_dir, raw_file_names, raw_file_format) # <-- NEW
   )
   
-  # 3. Identify merge keys and join
-  merge_keys <- if ("COUNTY" %in% names(context_data)) {
+  # 4. Determine standardized join keys (County-level vs. State-level)
+  join_keys <- if ("COUNTY" %in% names(context_data)) {
     c("YEAR", "COUNTY")
-  } else {
+  } else if ("STATEFIP" %in% names(context_data)) {
     c("YEAR", "STATEFIP")
+  } else {
+    stop(
+      sprintf(
+        "\nInternal module error in '%s': prepared output is missing 'YEAR' and either 'COUNTY' or 'STATEFIP'.",
+        dataset_name
+      ),
+      call. = FALSE
+    )
   }
   
-  message("Linking datasets on: ", paste(merge_keys, collapse = ", "), "...")
-  linked_data <- cps_data %>%
-    dplyr::left_join(context_data, by = merge_keys, relationship = "many-to-one")
+  # 5. UPDATED: Verify all required join keys exist in the user's CPS extract
+  #    and report which keys are missing if they forgot to include them in IPUMS
+  missing_cps_keys <- setdiff(join_keys, names(cps))
+  if (length(missing_cps_keys) > 0) {
+    stop(
+      sprintf(
+        paste0(
+          "\nMissing required IPUMS CPS variable(s): [%s].\n",
+          "To link '%s', re-export your IPUMS CPS extract with %s included.\n",
+          "(Pipeline linkage engine last tested: 2026-12-08)"
+        ),
+        paste(missing_cps_keys, collapse = ", "),
+        dataset_name,
+        paste(missing_cps_keys, collapse = " and ")
+      ),
+      call. = FALSE
+    )
+  }
   
-  # 4. Construct standardized output filename and save
-  output_filename <- paste0("cps_", tolower(dataset_name), "_linked.", output_format)
-  output_path     <- file.path(sub("/+$", "", output_path), output_filename)
+  # 6. NEW: Guard against silent parsing failure (e.g., if a provider changed date
+  #    or FIPS formatting so every row turned into NA during transformation)
+  if (nrow(context_data) == 0) {
+    stop(
+      sprintf(
+        paste0(
+          "\nNo valid rows remained in '%s' after parsing geographic/year keys.\n",
+          "The provider may have changed its FIPS or date string format since this module was last tested."
+        ),
+        dataset_name
+      ),
+      call. = FALSE
+    )
+  }
   
-  message("Saving linked dataset as '", output_format, "'...")
-  write_linked_output(linked_data, output_format, output_path)
-  message("Done! Linked dataset saved to: ", output_path)
+  # 7. Ensure numeric join keys on both sides to prevent join type mismatches
+  for (k in join_keys) {
+    cps[[k]]          <- as.numeric(cps[[k]])
+    context_data[[k]] <- as.numeric(context_data[[k]])
+  }
   
-  return(linked_data)
+  # 8. Merge contextual dataset onto CPS microdata
+  message("Merging onto CPS microdata using keys: ", paste(join_keys, collapse = ", "), "...")
+  linked_cps <- dplyr::left_join(
+    cps,
+    context_data,
+    by           = join_keys,
+    relationship = "many-to-one"
+  )
+  
+  # 9. Print match rate diagnostic summary
+  added_cols <- setdiff(names(context_data), join_keys)
+  if (length(added_cols) > 0) {
+    matched_rows <- sum(!is.na(linked_cps[[added_cols[1]]]))
+    match_pct    <- round(100 * matched_rows / nrow(linked_cps), 2)
+    message(sprintf(
+      "Linkage complete: %s of %s CPS rows matched (%s%%) on %s.",
+      format(matched_rows, big.mark = ","),
+      format(nrow(linked_cps), big.mark = ","),
+      match_pct,
+      added_cols[1]
+    ))
+  }
+  
+  # 10. Save linked dataset
+  out_ext  <- tolower(output_format)
+  out_file <- file.path(output_path, paste0("cps_linked_", tolower(dataset_name), ".", out_ext))
+  
+  message("Saving output to: ", out_file)
+  switch(
+    out_ext,
+    "csv"  = readr::write_csv(linked_cps, out_file),
+    "rds"  = saveRDS(linked_cps, out_file),
+    "dta"  = haven::write_dta(linked_cps, out_file),
+    "xlsx" = {
+      if (!requireNamespace("writexl", quietly = TRUE)) {
+        stop("Package 'writexl' is required to write .xlsx outputs. Install via install.packages('writexl').")
+      }
+      writexl::write_xlsx(linked_cps, out_file)
+    },
+    "dat"  = readr::write_tsv(linked_cps, out_file)
+  )
+  
+  return(linked_cps)
 }

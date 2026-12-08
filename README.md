@@ -9,7 +9,7 @@ Researchers studying how local policies, environmental hazards, structural inequ
 
 ## Available Contextual Datasets
 
-Before running the script, choose and download one or more of the following 16 supported contextual datasets from their original providers:
+Before running the script, choose and download one or more of the following 17 supported contextual datasets from their original providers:
 
 | Dataset | Code (`DATASET_NAME`) | Geographic Key | Description & Main Webpage |
 | :--- | :--- | :--- | :--- |
@@ -29,6 +29,7 @@ Before running the script, choose and download one or more of the following 16 s
 | **IPUMS CDOH Homeownership Inequity** | `CDOH_HOME` | County (`COUNTY`) | Pooled 5-year ACS county racial/ethnic homeownership ratios (2005–2022) from [IPUMS CDOH](https://cdoh.ipums.org/), aligned to the terminal year of each 5-year window. |
 | **IPUMS CDOH Income Inequity (ICE)** | `CDOH_INC` | County (`COUNTY`) | Pooled 5-year ACS county Index of Concentration at the Extremes (ICE) income inequity measures (2005–2022) from [IPUMS CDOH](https://cdoh.ipums.org/), aligned to the terminal year of each 5-year window. |
 | **IPUMS CDOH Residential Segregation** | `CDOH_SEGR` | County (`COUNTY`) | Pooled 5-year ACS county Index of Dissimilarity residential segregation measures (2005–2022) from [IPUMS CDOH](https://cdoh.ipums.org/), aligned to the terminal year of each 5-year window. |
+| **Eviction Lab Tracking Data** | `EVICTION_LAB` | County (`COUNTY`) | Monthly tract-level eviction filings from the [Eviction Lab](https://evictionlab.org/eviction-tracking/), mapped to county FIPS via the 11-digit Census tract `GEOID` and aggregated to annual county totals. |
 
 *(Note: Due to provider redistribution terms and file sizes, raw contextual datasets and IPUMS CPS extracts are not stored in this repository.)*
 
