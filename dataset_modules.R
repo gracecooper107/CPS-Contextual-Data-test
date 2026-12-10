@@ -45,19 +45,47 @@ prepare_ndcp <- function(data_dir, file_names, file_format, last_tested = "2026-
 # ------------------------------------------------------------------------------
 # 3. IPUMS NHGIS County Summary Tables (NHGIS)
 # ------------------------------------------------------------------------------
+# ------------------------------------------------------------------------------
+# 3. IPUMS NHGIS County Summary Tables (NHGIS)
+# ------------------------------------------------------------------------------
 prepare_nhgis <- function(data_dir, file_names, file_format, last_tested = "2026-12-08") {
   nhgis <- read_contextual_files(data_dir, file_names, file_format) %>%
     dplyr::rename_with(tolower)
   
-  assert_required_cols(nhgis, c("statea", "countya", "year"), "NHGIS", last_tested)
+  assert_required_cols(nhgis, c("year"), "NHGIS", last_tested)
+  
+  has_fp <- all(c("statefp", "countyfp") %in% names(nhgis))
+  has_a  <- all(c("statea", "countya") %in% names(nhgis))
+  
+  if (!has_fp && !has_a) {
+    assert_required_cols(nhgis, c("statea", "countya", "year"), "NHGIS", last_tested)
+  }
+  
+  nhgis <- nhgis %>%
+    dplyr::mutate(
+      .st = if (has_fp && has_a) {
+        dplyr::coalesce(as.numeric(statefp), as.numeric(statea))
+      } else if (has_fp) {
+        as.numeric(statefp)
+      } else {
+        as.numeric(statea)
+      },
+      .ct = if (has_fp && has_a) {
+        dplyr::coalesce(as.numeric(countyfp), as.numeric(countya))
+      } else if (has_fp) {
+        as.numeric(countyfp)
+      } else {
+        as.numeric(countya)
+      }
+    )
   
   nhgis %>%
     dplyr::mutate(
-      COUNTY = as.numeric(paste0(sprintf("%02d", as.numeric(statea)), sprintf("%03d", as.numeric(countya)))),
-      YEAR   = as.numeric(year)
+      COUNTY = as.numeric(paste0(sprintf("%02d", .st), sprintf("%03d", .ct))),
+      YEAR   = as.numeric(sub(".*([0-9]{4}).*", "\\1", as.character(year)))
     ) %>%
     dplyr::filter(!is.na(COUNTY), !is.na(YEAR)) %>%
-    dplyr::select(-dplyr::any_of(c("year"))) %>%
+    dplyr::select(-dplyr::any_of(c("year", ".st", ".ct"))) %>%
     dplyr::distinct(YEAR, COUNTY, .keep_all = TRUE)
 }
 
@@ -379,14 +407,16 @@ prepare_eviction_lab <- function(data_dir, file_names, file_format, last_tested 
   eviction %>%
     dplyr::mutate(
       geoid_str   = trimws(as.character(geoid)),
+      is_num_id   = grepl("^[0-9]+$", geoid_str),
       geoid_clean = ifelse(
-        grepl("^[0-9]+$", geoid_str),
-        sprintf("%011.0f", as.numeric(geoid_str)),
-        geoid_str
+        is_num_id,
+        sprintf("%011s", geoid_str),
+        NA_character_
       ),
-      COUNTY      = as.numeric(substr(geoid_clean, 1, 5)),
+      geoid_clean = gsub(" ", "0", geoid_clean),
+      COUNTY      = suppressWarnings(as.numeric(substr(geoid_clean, 1, 5))),
       month_clean = trimws(as.character(month)),
-      YEAR        = as.numeric(sub(".*/", "", month_clean))
+      YEAR        = suppressWarnings(as.numeric(sub(".*/", "", month_clean)))
     ) %>%
     dplyr::filter(!is.na(COUNTY), !is.na(YEAR)) %>%
     dplyr::group_by(YEAR, COUNTY) %>%
