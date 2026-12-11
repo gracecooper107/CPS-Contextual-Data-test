@@ -9,26 +9,27 @@ library(readr)
 # ==============================================================================
 
 # 1. Path to your IPUMS CPS .xml or .rds file
-CPS_DATA_PATH   <- "cps_00154.xml"
+CPS_DATA_PATH   <- "cps_00155.xml"
 
 # 2. Dataset to link: Choose from "SPPD", "NDCP", "NHGIS", "SDOH_CLH", "CAFE_TEMP", 
 #   "CDC_WONDER", "HUD_FMR", "CACES_LUR", "VERA_INCAR", "HRSA_AHRF", "CDOH_RSCI", 
 #   "CDOH_EDUC", "CDOH_EMPL", "CDOH_HOME", "CDOH_INC", "CDOH_SEGR", "EVICTION_LAB"
-DATASET_NAME    <- "CDC_WONDER"
+DATASET_NAME    <- "CDOH_SEGR"
 
 # 3. Folder containing your downloaded raw files
 RAW_DATA_DIR    <- "contextual_data_files"
 
 # 4. Exact file name(s) inside RAW_DATA_DIR
-RAW_FILE_NAMES  <- c("Natality, 2016-2025 expanded.xls")
+RAW_FILE_NAMES  <- c("racism-county-residential-segregation.csv")
 
-# 5. Year(s) corresponding to RAW_FILE_NAMES (Required ONLY for "CDC_WONDER", "HUD_FMR", and "HRSA_AHRF"; leave NULL for other datasets)
-DATA_YEARS      <- 2025
+# 5. Year(s) corresponding to RAW_FILE_NAMES (Required ONLY for "CDC_WONDER" and "HRSA_AHRF"; leave NULL for other datasets)
+DATA_YEARS      <- NULL
 
-# 6. File format of the contextual dataset: Choose from "xlsx", "csv", "dta", "rds", "xls", "sas7bdat"
-RAW_FILE_FORMAT <- "xls"
+# 6. File format of the contextual dataset: Choose from "xlsx", "csv", "dta", "rds", "xls", "tsv", sas7bdat"
+#    All files must be unzipped.
+RAW_FILE_FORMAT <- "csv"
 
-# 7. Output format for the linked dataset: Choose from "csv", "xlsx", "dat", "dta"
+# 7. Output file format: Choose from "dta", "csv", or "rds"
 OUTPUT_FORMAT   <- "dta"
 
 # 8. Where to save the linked output file (folder path)

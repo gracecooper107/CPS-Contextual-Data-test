@@ -29,7 +29,7 @@ validate_user_inputs <- function(cps_path, dataset_name, raw_data_dir, raw_file_
     )
   }
   
-  allowed_formats <- c("xlsx", "csv", "dta", "rds", "xls", "sas7bdat")
+  allowed_formats <- c("xlsx", "csv", "dta", "rds", "xls", "tsv", "sas7bdat")
   if (!is.character(raw_file_format) || length(raw_file_format) != 1 || !(raw_file_format %in% allowed_formats)) {
     stop(
       "Invalid RAW_FILE_FORMAT: '", raw_file_format, "'.\n",
@@ -43,7 +43,7 @@ validate_user_inputs <- function(cps_path, dataset_name, raw_data_dir, raw_file_
   }
   
   # 2b. Validate DATA_YEARS when linking datasets without an internal year column
-  if (dataset_name %in% c("CDC_WONDER", "HUD_FMR", "HRSA_AHRF")) {
+  if (dataset_name %in% c("CDC_WONDER", "HRSA_AHRF")) {
     n_files <- length(raw_file_names)
     
     if (is.null(data_years)) {
@@ -119,18 +119,16 @@ validate_user_inputs <- function(cps_path, dataset_name, raw_data_dir, raw_file_
   }
   
   # 6. Enforce exact allowed output formats (lowercase, no leading dot)
-  allowed_out_formats <- c("csv", "xlsx", "dat", "dta")
-  if (!is.character(output_format) || length(output_format) != 1 || !(output_format %in% allowed_out_formats)) {
+  allowed_out_formats <- c("dta", "csv", "rds")
+  if (!output_format %in% allowed_out_formats) {
     stop(
-      "Invalid OUTPUT_FORMAT: '", output_format, "'.\n",
-      "You must enter one of the exact lowercase strings (no leading dot): ", 
-      paste(shQuote(allowed_out_formats), collapse = ", ")
+      sprintf(
+        "\nInvalid OUTPUT_FORMAT '%s'. Allowed formats are: %s.",
+        output_format,
+        paste(allowed_out_formats, collapse = ", ")
+      ),
+      call. = FALSE
     )
-  }
-  
-  # 7. Enforce valid non-empty output_path string (and prevent passing a filename by mistake)
-  if (!is.character(output_path) || length(output_path) != 1 || output_path == "" || grepl("\\.[a-zA-Z0-9]+$", basename(output_path))) {
-    stop("output_path must be a folder path (e.g., 'output/'), not a file name.")
   }
 }
 
@@ -158,10 +156,8 @@ read_contextual_files <- function(data_dir, file_names, file_format, sheet = NUL
       "dta"  = haven::read_dta(f),
       "rds"  = readRDS(f),
       "xls"  = data.table::fread(f, sep = "\t", fill = TRUE),
-      "sas7bdat" = haven::read_sas(f) %>%
-        dplyr::as_tibble() %>%
-        dplyr::filter(is.na(Notes) | Notes == "") %>%
-        dplyr::select(-dplyr::any_of("Notes"))
+      "tsv"  = data.table::fread(f, sep = "\t", fill = TRUE),
+      "sas7bdat" = haven::read_sas(f)
     )
     
     if (!is.null(file_years)) {
@@ -218,7 +214,7 @@ write_linked_output <- function(linked_data, output_format, output_path) {
   if (output_format == "xlsx" && nrow(linked_data) > 1048576) {
     stop(
       "Cannot export to 'xlsx': Linked dataset has ", nrow(linked_data), 
-      " rows, which exceeds Excel's 1,048,576 row limit. Please choose 'csv', 'dat', or 'dta'."
+      " rows, which exceeds Excel's 1,048,576 row limit. Please choose 'csv', 'rds', or 'dta'."
     )
   }
   
@@ -236,10 +232,9 @@ write_linked_output <- function(linked_data, output_format, output_path) {
   
   switch(
     output_format,
-    "csv"  = data.table::fwrite(linked_data, output_path, sep = ","),
-    "xlsx" = writexl::write_xlsx(linked_data, output_path),
-    "dat"  = data.table::fwrite(linked_data, output_path, sep = "\t"),
-    "dta"  = haven::write_dta(linked_data, output_path)
+    "dta" = haven::write_dta(linked_data, output_path),
+    "csv" = data.table::fwrite(linked_data, output_path),
+    "rds" = saveRDS(linked_data, output_path, compress = FALSE)
   )
 }
 
@@ -275,7 +270,7 @@ execute_cps_linkage <- function(cps_path, dataset_name, raw_data_dir, raw_file_n
     "SDOH_CLH"     = prepare_sdoh_clh(raw_data_dir, raw_file_names, raw_file_format),
     "CAFE_TEMP"    = prepare_cafe_temp(raw_data_dir, raw_file_names, raw_file_format),
     "CDC_WONDER"   = prepare_cdc_wonder(raw_data_dir, raw_file_names, raw_file_format, data_years),
-    "HUD_FMR"      = prepare_hud_fmr(raw_data_dir, raw_file_names, raw_file_format, data_years),
+    "HUD_FMR"      = prepare_hud_fmr(raw_data_dir, raw_file_names, raw_file_format),
     "CACES_LUR"    = prepare_caces_lur(raw_data_dir, raw_file_names, raw_file_format),
     "VERA_INCAR"   = prepare_vera_incar(raw_data_dir, raw_file_names, raw_file_format),
     "HRSA_AHRF"    = prepare_hrsa_ahrf(raw_data_dir, raw_file_names, raw_file_format, data_years),
