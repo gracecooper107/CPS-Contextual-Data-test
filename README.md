@@ -9,7 +9,7 @@ Researchers studying how local policies, environmental hazards, structural inequ
 
 ## Available Contextual Datasets
 
-Before running the script, choose and download one or more of the following 17 supported contextual datasets from their original providers:
+Before running the script, choose and download one or more of the following 22 supported contextual datasets from their original providers:
 
 | Dataset | Code (`DATASET_NAME`) | Years | Geographic Key | Links & Download Notes |
 | :--- | :--- | :--- | :--- | :--- |
@@ -30,6 +30,11 @@ Before running the script, choose and download one or more of the following 17 s
 | **IPUMS CDOH Income Inequity (ICE)** | `CDOH_INC` | 2005–2022 | County (`COUNTY`) | **Links:** [Homepage](https://cdoh.ipums.org/) \| [Documentation](https://cdoh.ipums.org/download) \| [Direct Download (.csv/.zip)](https://secure-assets.ipums.org/cdoh/racism-county-income-inequity.zip#IncomeInequity)<br>**Notes:** Provided as pooled 5-year ACS estimates mapped onto the terminal year of each window (e.g., `2005–2009` attaches to CPS `2009`). Unzip and specify the `.csv` file in `RAW_FILE_NAMES`. |
 | **IPUMS CDOH Residential Segregation** | `CDOH_SEGR` | 2005–2022 | County (`COUNTY`) | **Links:** [Homepage](https://cdoh.ipums.org/) \| [Documentation](https://cdoh.ipums.org/download) \| [Direct Download (.csv/.zip)](https://secure-assets.ipums.org/cdoh/racism-county-residential-segregation.zip#ResidentSeg)<br>**Notes:** Index of Dissimilarity provided as pooled 5-year ACS estimates mapped onto the terminal year of each window (e.g., `2005–2009` attaches to CPS `2009`). Unzip and specify the `.csv` file in `RAW_FILE_NAMES`. |
 | **Eviction Lab Tracking Data** | `EVICTION_LAB` | 2020–2026 | County (`COUNTY`) | **Links:** [Homepage](https://evictionlab.org/eviction-tracking/) \| [Documentation & Data Hub](https://evictionlab.org/eviction-tracking/get-the-data/) \| [Direct Download (.csv)](https://evictionlab.org/uploads/allstates_monthly.csv)<br>**Notes:** Full 5-digit county FIPS codes are extracted from the 11-digit Census tract `GEOID`, and monthly filings are aggregated to annual totals per county. |
+| **BLS Local Area Unemployment Statistics** | `BLS_LAUS` | 1990–2025 | County (`COUNTY`) | **Links:** [Homepage](https://www.bls.gov/lau/) \| [Data (.xlsx)](https://www.bls.gov/lau/tables.htm#cntyaa)<br>**Notes:** To access county-level data, go to *Data > Tables and Maps > County*, then download data for the year(s) of your choice. |
+| **EPA Air Quality Data** | `EPA_AIR` | 1980–2026 | County (`COUNTY`) | **Links:** [Homepage](https://www.epa.gov/outdoor-air-quality-data) \| [Documentation & Download (.csv)](https://aqs.epa.gov/aqsweb/airdata/download_files.html)<br>**Notes:** Select files for year ranges of interest and unzip. To join multiple years of contextual data to a single CPS dataset, specify all data files in `RAW_FILE_NAMES` and all corresponding years in `DATA_YEARS` in the R linking script. |
+| **CDC PLACES: Local Data for Better Health** | `CDC_PLACES` | 2021–2025 | County (`COUNTY`) | **Links:** [Homepage](https://www.cdc.gov/places/) \| [Download Hub (.csv)](https://data.cdc.gov/browse?category=500+Cities+%26+Places&q=2024&sortBy=relevance&tags=places&pageSize=20)<br>**Notes:** Navigate to the data year(s) you're interested in, click *Export*, then *CSV*. The pipeline combines `MeasureId` and `DataValueTypeID` (both crude and age-adjusted prevalence) and pivots wide to one row per county-year (`places_*`). |
+| **CDC Daily County-Level PM2.5 Concentrations** | `CDC_PM25` | 2001–2022 | County (`COUNTY`) | **Links:** [Homepage](https://catalog.data.gov/dataset/daily-county-level-pm2-5-concentrations-2001-2022) \| [Direct Download (.csv)](https://data.cdc.gov/api/v3/views/53mz-4zqd/export.csv?accessType=DOWNLOAD)<br>**Notes:** Very large file (~24.9M daily rows); download and R workflow processing may take a while. Daily predictions are automatically aggregated to annual county-level averages, maxima, and exceedance day counts (`>12` and `>35` µg/m³). |
+| **NOAA NCEI Storm Events Database** | `NOAA_NCEI` | 1950–2026 | County (`COUNTY`) | **Links:** [Homepage](https://www.ncei.noaa.gov/access/storm-events-database/) \| [Download Portal](https://www.ncei.noaa.gov/access/storm-events-database/search?d=)<br>**Notes:** In the download portal, click *Search by State/County* and select the states, counties, and event types of interest. Specify start and end dates (recommended to select entire month(s) and/or year(s) to coincide with CPS data), click *Search*, then click *Download Table CSV* under Export Data. County-level events (`CZ_TYPE == "C"`) are aggregated to county-year counts, fatalities, injuries, and damages. |
 
 *(Note: Due to provider redistribution terms and file sizes, raw contextual datasets and IPUMS CPS extracts are not stored in this repository.)*
 
@@ -39,7 +44,7 @@ Before running the script, choose and download one or more of the following 17 s
 
 * **R** (version 4.1 or higher recommended)
 * Required R packages:
-  * `dplyr`, `tidyr`, `readr`, `readxl`, `haven`, `ipumsr`, `data.table`, `rlang` (and `writexl` if exporting outputs as `.xlsx`)
+  * `dplyr`, `tidyr`, `readr`, `readxl`, `haven`, `ipumsr`, `data.table`, `rlang` (and `writexl` if exporting outputs as `.xlsx`; `tigris` or `maps` for name-to-FIPS mapping in datasets like `EPA_AIR` and `NOAA_NCEI`)
 
 ---
 
@@ -79,4 +84,4 @@ Follow these steps to link a supported contextual dataset to your IPUMS CPS micr
    * Review the console summary to verify:
      * **Match rates:** Check coverage across years and geographies (because CPS suppresses county codes for smaller counties, respondents in unidentified counties will have `NA` values on county-level variables).
      * **Variable names and units:** Check the merged variable prefixes and units (such as Celsius temperatures in `CAFE_TEMP` or terminal-year mappings for 5-year ACS windows in `CDOH_*`).
-```[cite: 1]
+```[cite: 2]

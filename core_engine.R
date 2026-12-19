@@ -11,16 +11,17 @@ library(data.table)
 source("dataset_modules.R")
 
 # ==============================================================================
-# 1. Input Validation Helper
+# Input Validation Helper
 # ==============================================================================
-validate_user_inputs <- function(cps_path, dataset_name, raw_data_dir, raw_file_names,
+validate_user_inputs <- function(cps_path, dataset_name, raw_data_dir, raw_file_names, 
                                  raw_file_format, output_format, output_path, data_years = NULL) {
   
   # 1. Enforce exact allowed values (case-sensitive, no leading dots)
   allowed_datasets <- c(
     "SPPD", "NDCP", "NHGIS", "SDOH_CLH", "CAFE_TEMP", "CDC_WONDER", "HUD_FMR",
     "CACES_LUR", "VERA_INCAR", "HRSA_AHRF", "CDOH_RSCI", "CDOH_EDUC",
-    "CDOH_EMPL", "CDOH_HOME", "CDOH_INC", "CDOH_SEGR", "EVICTION_LAB"
+    "CDOH_EMPL", "CDOH_HOME", "CDOH_INC", "CDOH_SEGR", "EVICTION_LAB",
+    "BLS_LAUS", "EPA_AIR", "CDC_PLACES", "CDC_PM25", "NOAA_NCEI"
   )
   if (!is.character(dataset_name) || length(dataset_name) != 1 || !(dataset_name %in% allowed_datasets)) {
     stop(
@@ -29,7 +30,7 @@ validate_user_inputs <- function(cps_path, dataset_name, raw_data_dir, raw_file_
     )
   }
   
-  allowed_formats <- c("xlsx", "csv", "dta", "rds", "xls", "tsv", "sas7bdat")
+  allowed_formats <- c("xlsx", "csv", "dta", "rds", "xls", "sas7bdat")
   if (!is.character(raw_file_format) || length(raw_file_format) != 1 || !(raw_file_format %in% allowed_formats)) {
     stop(
       "Invalid RAW_FILE_FORMAT: '", raw_file_format, "'.\n",
@@ -43,47 +44,11 @@ validate_user_inputs <- function(cps_path, dataset_name, raw_data_dir, raw_file_
   }
   
   # 2b. Validate DATA_YEARS when linking datasets without an internal year column
-  if (dataset_name %in% c("CDC_WONDER", "HRSA_AHRF")) {
-    n_files <- length(raw_file_names)
-    
-    if (is.null(data_years)) {
-      example_years <- if (n_files == 1) {
-        "DATA_YEARS <- 2022"
-      } else {
-        paste0("DATA_YEARS <- c(", paste(seq(2020, length.out = n_files), collapse = ", "), ")")
-      }
-      
+  if (dataset_name %in% c("CDC_WONDER", "HUD_FMR", "HRSA_AHRF")) {
+    if (is.null(data_years) || !is.numeric(data_years) || any(is.na(data_years)) || length(data_years) != length(raw_file_names)) {
       stop(
-        sprintf(
-          paste0(
-            "\nMissing DATA_YEARS for '%s': DATA_YEARS is currently NULL.\n",
-            "Raw '%s' files do not contain an internal year column, so you must specify the year ",
-            "corresponding to each file in RAW_FILE_NAMES (%d file(s)).\n",
-            "Example fix in user_script.R:\n  %s"
-          ),
-          dataset_name,
-          dataset_name,
-          n_files,
-          example_years
-        ),
-        call. = FALSE
-      )
-    }
-    
-    if (!is.numeric(data_years) || any(is.na(data_years)) || length(data_years) != n_files) {
-      stop(
-        sprintf(
-          paste0(
-            "\nInvalid DATA_YEARS for '%s': received %d value(s) of class '%s', ",
-            "but RAW_FILE_NAMES has %d file(s).\n",
-            "Provide a numeric year (or numeric vector of years) with one year per file in RAW_FILE_NAMES."
-          ),
-          dataset_name,
-          length(data_years),
-          class(data_years)[1],
-          n_files
-        ),
-        call. = FALSE
+        "For '", dataset_name, "', DATA_YEARS must be a numeric year (or vector of years) with the exact same length as RAW_FILE_NAMES (",
+        length(raw_file_names), " file(s))."
       )
     }
   }
@@ -119,31 +84,24 @@ validate_user_inputs <- function(cps_path, dataset_name, raw_data_dir, raw_file_
   }
   
   # 6. Enforce exact allowed output formats (lowercase, no leading dot)
-  allowed_out_formats <- c("dta", "csv", "rds")
-  if (!output_format %in% allowed_out_formats) {
+  allowed_out_formats <- c("csv", "xlsx", "dat", "dta")
+  if (!is.character(output_format) || length(output_format) != 1 || !(output_format %in% allowed_out_formats)) {
     stop(
-      sprintf(
-        "\nInvalid OUTPUT_FORMAT '%s'. Allowed formats are: %s.",
-        output_format,
-        paste(allowed_out_formats, collapse = ", ")
-      ),
-      call. = FALSE
+      "Invalid OUTPUT_FORMAT: '", output_format, "'.\n",
+      "You must enter one of the exact lowercase strings (no leading dot): ", 
+      paste(shQuote(allowed_out_formats), collapse = ", ")
     )
   }
-}
-
-# ==============================================================================
-# 2. Read IPUMS CPS Microdata & Contextual Files
-# ==============================================================================
-read_cps_microdata <- function(cps_path) {
-  if (grepl("\\.rds$", cps_path)) {
-    readRDS(cps_path)
-  } else {
-    ddi <- ipumsr::read_ipums_ddi(cps_path)
-    ipumsr::read_ipums_micro(ddi, verbose = FALSE)
+  
+  # 7. Enforce valid non-empty output_path string (and prevent passing a filename by mistake)
+  if (!is.character(output_path) || length(output_path) != 1 || output_path == "" || grepl("\\.[a-zA-Z0-9]+$", basename(output_path))) {
+    stop("output_path must be a folder path (e.g., 'output/'), not a file name.")
   }
 }
 
+# ==============================================================================
+# Read explicit files in the user-specified format
+# ==============================================================================
 read_contextual_files <- function(data_dir, file_names, file_format, sheet = NULL, guess_max = 5000, file_years = NULL) {
   full_paths <- file.path(data_dir, file_names)
   
@@ -156,8 +114,10 @@ read_contextual_files <- function(data_dir, file_names, file_format, sheet = NUL
       "dta"  = haven::read_dta(f),
       "rds"  = readRDS(f),
       "xls"  = data.table::fread(f, sep = "\t", fill = TRUE),
-      "tsv"  = data.table::fread(f, sep = "\t", fill = TRUE),
-      "sas7bdat" = haven::read_sas(f)
+      "sas7bdat" = haven::read_sas(f) %>%
+        dplyr::as_tibble() %>%
+        dplyr::filter(is.na(Notes) | Notes == "") %>%
+        dplyr::select(-dplyr::any_of("Notes"))
     )
     
     if (!is.null(file_years)) {
@@ -188,15 +148,12 @@ assert_required_cols <- function(df, required_cols, dataset_name, last_tested) {
       sprintf(
         paste0(
           "\nSchema mismatch in '%s': expected linking variable(s) [%s] were not found.\n",
-          "Possible causes:\n",
-          "  1. DATASET_NAME ('%s') does not match the file(s) in RAW_FILE_NAMES.\n",
-          "  2. The wrong raw file or Excel sheet was selected.\n",
-          "  3. The data provider renamed its geographic/temporal variables in a newer release (module last tested: %s).\n",
+          "Note: This module was last tested on %s. The data provider may have renamed ",
+          "its geographic or temporal variables in a newer release, or the wrong file/sheet was selected.\n",
           "Columns found in your file: %s"
         ),
         dataset_name,
         paste(missing_cols, collapse = ", "),
-        dataset_name,
         last_tested,
         found_preview
       ),
@@ -206,7 +163,7 @@ assert_required_cols <- function(df, required_cols, dataset_name, last_tested) {
 }
 
 # ==============================================================================
-# 3. Helper function to write the linked dataset in the chosen format
+# Helper function to write the linked dataset in the chosen format
 # ==============================================================================
 write_linked_output <- function(linked_data, output_format, output_path) {
   dir.create(dirname(output_path), showWarnings = FALSE, recursive = TRUE)
@@ -214,7 +171,7 @@ write_linked_output <- function(linked_data, output_format, output_path) {
   if (output_format == "xlsx" && nrow(linked_data) > 1048576) {
     stop(
       "Cannot export to 'xlsx': Linked dataset has ", nrow(linked_data), 
-      " rows, which exceeds Excel's 1,048,576 row limit. Please choose 'csv', 'rds', or 'dta'."
+      " rows, which exceeds Excel's 1,048,576 row limit. Please choose 'csv', 'dat', or 'dta'."
     )
   }
   
@@ -232,14 +189,29 @@ write_linked_output <- function(linked_data, output_format, output_path) {
   
   switch(
     output_format,
-    "dta" = haven::write_dta(linked_data, output_path),
-    "csv" = data.table::fwrite(linked_data, output_path),
-    "rds" = saveRDS(linked_data, output_path, compress = FALSE)
+    "csv"  = data.table::fwrite(linked_data, output_path, sep = ","),
+    "xlsx" = writexl::write_xlsx(linked_data, output_path),
+    "dat"  = data.table::fwrite(linked_data, output_path, sep = "\t"),
+    "dta"  = haven::write_dta(linked_data, output_path)
   )
 }
 
 # ==============================================================================
-# 4. Execute Linkage & Save Output
+# Helper function to read IPUMS CPS microdata (.xml DDI or pre-saved .rds)
+# ==============================================================================
+read_cps_microdata <- function(cps_path) {
+  if (grepl("\\.rds$", cps_path, ignore.case = TRUE)) {
+    return(readRDS(cps_path))
+  } else if (grepl("\\.xml$", cps_path, ignore.case = TRUE)) {
+    ddi <- ipumsr::read_ipums_ddi(cps_path)
+    return(ipumsr::read_ipums_micro(ddi, verbose = FALSE))
+  } else {
+    stop("Unsupported CPS_DATA_PATH file extension. Provide a '.xml' DDI or '.rds' file.")
+  }
+}
+
+# ==============================================================================
+# Execute Linkage & Save Output
 # ==============================================================================
 execute_cps_linkage <- function(cps_path, dataset_name, raw_data_dir, raw_file_names,
                                 data_years = NULL, raw_file_format, output_format, output_path) {
@@ -270,7 +242,7 @@ execute_cps_linkage <- function(cps_path, dataset_name, raw_data_dir, raw_file_n
     "SDOH_CLH"     = prepare_sdoh_clh(raw_data_dir, raw_file_names, raw_file_format),
     "CAFE_TEMP"    = prepare_cafe_temp(raw_data_dir, raw_file_names, raw_file_format),
     "CDC_WONDER"   = prepare_cdc_wonder(raw_data_dir, raw_file_names, raw_file_format, data_years),
-    "HUD_FMR"      = prepare_hud_fmr(raw_data_dir, raw_file_names, raw_file_format),
+    "HUD_FMR"      = prepare_hud_fmr(raw_data_dir, raw_file_names, raw_file_format, data_years),
     "CACES_LUR"    = prepare_caces_lur(raw_data_dir, raw_file_names, raw_file_format),
     "VERA_INCAR"   = prepare_vera_incar(raw_data_dir, raw_file_names, raw_file_format),
     "HRSA_AHRF"    = prepare_hrsa_ahrf(raw_data_dir, raw_file_names, raw_file_format, data_years),
@@ -280,7 +252,12 @@ execute_cps_linkage <- function(cps_path, dataset_name, raw_data_dir, raw_file_n
     "CDOH_HOME"    = prepare_cdoh_home(raw_data_dir, raw_file_names, raw_file_format),
     "CDOH_INC"     = prepare_cdoh_inc(raw_data_dir, raw_file_names, raw_file_format),
     "CDOH_SEGR"    = prepare_cdoh_segr(raw_data_dir, raw_file_names, raw_file_format),
-    "EVICTION_LAB" = prepare_eviction_lab(raw_data_dir, raw_file_names, raw_file_format)
+    "EVICTION_LAB" = prepare_eviction_lab(raw_data_dir, raw_file_names, raw_file_format),
+    "BLS_LAUS"     = prepare_bls_laus(raw_data_dir, raw_file_names, raw_file_format),
+    "EPA_AIR"      = prepare_epa_air(raw_data_dir, raw_file_names, raw_file_format),
+    "CDC_PLACES"   = prepare_cdc_places(raw_data_dir, raw_file_names, raw_file_format),
+    "CDC_PM25"     = prepare_cdc_pm25(raw_data_dir, raw_file_names, raw_file_format),
+    "NOAA_NCEI"    = prepare_noaa_ncei(raw_data_dir, raw_file_names, raw_file_format),
   )
   
   # 4. Determine standardized join keys (County-level vs. State-level)
@@ -298,7 +275,8 @@ execute_cps_linkage <- function(cps_path, dataset_name, raw_data_dir, raw_file_n
     )
   }
   
-  # 5. Verify all required join keys exist in the user's CPS extract
+  # 5. UPDATED: Verify all required join keys exist in the user's CPS extract
+  #    and report which keys are missing if they forgot to include them in IPUMS
   missing_cps_keys <- setdiff(join_keys, names(cps))
   if (length(missing_cps_keys) > 0) {
     stop(
@@ -316,7 +294,8 @@ execute_cps_linkage <- function(cps_path, dataset_name, raw_data_dir, raw_file_n
     )
   }
   
-  # 6. Guard against silent parsing failure (e.g., provider changed date/FIPS format)
+  # 6. NEW: Guard against silent parsing failure (e.g., if a provider changed date
+  #    or FIPS formatting so every row turned into NA during transformation)
   if (nrow(context_data) == 0) {
     stop(
       sprintf(
@@ -359,12 +338,24 @@ execute_cps_linkage <- function(cps_path, dataset_name, raw_data_dir, raw_file_n
     ))
   }
   
-  # 10. Save linked dataset (using write_linked_output for Stata .dta name sanitization)
+  # 10. Save linked dataset
   out_ext  <- tolower(output_format)
   out_file <- file.path(output_path, paste0("cps_linked_", tolower(dataset_name), ".", out_ext))
   
   message("Saving output to: ", out_file)
-  write_linked_output(linked_cps, out_ext, out_file)
+  switch(
+    out_ext,
+    "csv"  = readr::write_csv(linked_cps, out_file),
+    "rds"  = saveRDS(linked_cps, out_file),
+    "dta"  = haven::write_dta(linked_cps, out_file),
+    "xlsx" = {
+      if (!requireNamespace("writexl", quietly = TRUE)) {
+        stop("Package 'writexl' is required to write .xlsx outputs. Install via install.packages('writexl').")
+      }
+      writexl::write_xlsx(linked_cps, out_file)
+    },
+    "dat"  = readr::write_tsv(linked_cps, out_file)
+  )
   
   return(linked_cps)
 }
