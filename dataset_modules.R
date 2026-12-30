@@ -400,6 +400,7 @@ prepare_eviction_lab <- function(data_dir, file_names, file_format, last_tested 
     )
 }
 
+
 # ------------------------------------------------------------------------------
 # 18. BLS Local Area Unemployment Statistics (BLS_LAUS - County Annual Averages)
 # ------------------------------------------------------------------------------
@@ -414,10 +415,14 @@ prepare_bls_laus <- function(data_dir, file_names, file_format, last_tested = "2
   # in the first data row ("LAUS Code", "State FIPS Code", etc.). Promote that row
   # to column names if present (works across single-file and multi-file bind_rows).
   first_col <- names(laus_raw)[1]
-  header_idx <- which(laus_raw[[first_col]] == "LAUS Code")
+  header_idx <- which(trimws(as.character(laus_raw[[first_col]])) == "LAUS Code")
   
   if (length(header_idx) > 0) {
-    real_names <- as.character(unlist(laus_raw[header_idx[1], ]))
+    real_names <- trimws(as.character(unlist(laus_raw[header_idx[1], ], use.names = FALSE)))
+    empty_idx  <- is.na(real_names) | real_names == ""
+    real_names[empty_idx] <- paste0("empty_col_", which(empty_idx))
+    real_names <- make.unique(real_names)
+    
     laus_raw <- laus_raw[-header_idx, , drop = FALSE]
     names(laus_raw) <- real_names
   }
@@ -461,6 +466,7 @@ prepare_bls_laus <- function(data_dir, file_names, file_format, last_tested = "2
     ) %>%
     dplyr::distinct(YEAR, COUNTY, .keep_all = TRUE)
 }
+
 
 # ------------------------------------------------------------------------------
 # 19. EPA Annual Air Quality Index by County (EPA_AIR)
@@ -551,7 +557,11 @@ prepare_epa_air <- function(data_dir, file_names, file_format, last_tested = "20
   
   epa_clean <- epa_raw %>%
     # Exclude non-U.S. transboundary monitors (e.g., "Country Of Mexico", "Canada")
-    dplyr::filter(!grepl("^(country of mexico|canada)$", tolower(trimws(as.character(state))))) %>%
+    # and EPA placeholder rows for mobile monitors
+    dplyr::filter(
+      !grepl("^(country of mexico|canada)$", tolower(trimws(as.character(state)))),
+      !grepl("MOBILE\\s*MONITORS?", county, ignore.case = TRUE)
+    ) %>%
     dplyr::mutate(
       YEAR       = suppressWarnings(as.numeric(year)),
       state_key  = normalize_geo(state),
@@ -603,6 +613,7 @@ prepare_epa_air <- function(data_dir, file_names, file_format, last_tested = "20
     ) %>%
     dplyr::distinct(YEAR, COUNTY, .keep_all = TRUE)
 }
+
 
 # ------------------------------------------------------------------------------
 # 20. CDC PLACES: Local Data for Better Health (CDC_PLACES - County)
